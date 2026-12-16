@@ -131,7 +131,7 @@ jobs:
         echo "--> 正在载入核心全量编译配置: $CONFIG_FILE"
         echo "=================================================="
         cp -f "$GITHUB_WORKSPACE/$CONFIG_FILE" .config
-                [ -e "$GITHUB_WORKSPACE/patch-config.sh" ] && chmod +x "$GITHUB_WORKSPACE/patch-config.sh" && $GITHUB_WORKSPACE/patch-config.sh
+        [ -e "$GITHUB_WORKSPACE/patch-config.sh" ] && chmod +x "$GITHUB_WORKSPACE/patch-config.sh" && $GITHUB_WORKSPACE/patch-config.sh
         sed -i -E '/^CONFIG_LINUX_6_[0-9]+=/d' .config
         sed -i -E '/^CONFIG_FEED_video=/d' .config
         echo "# CONFIG_FEED_video is not set" >> .config
