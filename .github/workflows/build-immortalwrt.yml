@@ -101,10 +101,11 @@ jobs:
         path: |
           /workdir/openwrt/.ccache
           /workdir/openwrt/dl
-        key: ${{ runner.os }}-immortalwrt-cache-${{ hashFiles('full.config') }}-${{ github.run_id }}
+          !/workdir/openwrt/dl/go-mod-cache
+        key: ${{ runner.os }}-immortalwrt-cache-v2-${{ hashFiles('full.config') }}-${{ github.run_id }}
         restore-keys: |
-          ${{ runner.os }}-immortalwrt-cache-${{ hashFiles('full.config') }}-
-          ${{ runner.os }}-immortalwrt-cache-
+          ${{ runner.os }}-immortalwrt-cache-v2-${{ hashFiles('full.config') }}-
+          ${{ runner.os }}-immortalwrt-cache-v2-
 
     - name: 执行 DIY Part 1 订阅与插件注入 (Run DIY Part 1)
       run: |
@@ -196,6 +197,10 @@ jobs:
       id: compile
       run: |
         cd /workdir/openwrt
+        echo "=================================================="
+        echo "--> 清理 Go 模块缓存（防止恢复的陈旧/不完整模块导致 build constraints exclude all Go files）"
+        echo "=================================================="
+        rm -rf /workdir/openwrt/dl/go-mod-cache
         echo "=================================================="
         echo "--> 启动多核全速编译 [$(nproc) 线程]..."
         echo "=================================================="
