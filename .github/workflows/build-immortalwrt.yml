@@ -94,6 +94,17 @@ jobs:
         df -h
         git clone -b $REPO_BRANCH --single-branch $REPO_URL openwrt
         ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
+   
+    - name: 恢复编译缓存加速二次构建 (Restore ccache/dl Cache)
+      uses: actions/cache@v4
+      with:
+        path: |
+          /workdir/openwrt/.ccache
+          /workdir/openwrt/dl
+        key: ${{ runner.os }}-immortalwrt-cache-${{ hashFiles('full.config') }}-${{ github.run_id }}
+        restore-keys: |
+          ${{ runner.os }}-immortalwrt-cache-${{ hashFiles('full.config') }}-
+          ${{ runner.os }}-immortalwrt-cache-
 
     - name: 执行 DIY Part 1 订阅与插件注入 (Run DIY Part 1)
       run: |
