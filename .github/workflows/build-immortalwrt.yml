@@ -106,6 +106,20 @@ jobs:
         [ -e "$GITHUB_WORKSPACE/diy-passwall-pre.sh" ] && \
           chmod +x "$GITHUB_WORKSPACE/diy-passwall-pre.sh" && \
           $GITHUB_WORKSPACE/diy-passwall-pre.sh
+    
+    - name: 接入 Lucky 源 (Pre)
+      working-directory: /workdir/openwrt
+      run: |
+        [ -e "$GITHUB_WORKSPACE/diy-lucky.sh" ] && \
+          chmod +x "$GITHUB_WORKSPACE/diy-lucky.sh" && \
+          $GITHUB_WORKSPACE/diy-lucky.sh
+    
+    - name: 接入 OpenClash 源 (Pre)
+      working-directory: /workdir/openwrt
+      run: |
+        [ -e "$GITHUB_WORKSPACE/diy-openclash.sh" ] && \
+          chmod +x "$GITHUB_WORKSPACE/diy-openclash.sh" && \
+          $GITHUB_WORKSPACE/diy-openclash.sh
 
     - name: 更新并安装 Feeds 扩展包 (Update & Install Feeds)
       run: |
