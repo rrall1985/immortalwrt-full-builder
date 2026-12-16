@@ -1,15 +1,17 @@
 #!/bin/bash
 # ==============================================================================
-# patch-config.sh — 在 make defconfig 之前修改 .config：
+# patch-config-modeB.sh — 在 make defconfig 之前修改 .config：
+# 【方式 B：全局把默认 Go 从 1.26 升到 1.27，与方式 A 二选一，不要同时用】
 #   1) 打开 luci-app-passwall 主包（full.config 里默认是 not set，子项已预留）
 #   2) 关闭 Docker 相关 7 个包（保留 FUSE 3 项，按用户选择）
 #   3) 处理 v2ray-geodata 双源冲突
 #   4) 扩容 overlay：CONFIG_TARGET_ROOTFS_PARTSIZE 1024 -> 2048（2GB）
 #   7) 启用 ccache：CONFIG_CCACHE=y（配合 workflow 的 actions/cache 缓存加速二次编译）
-#   8) [方式 A] 让 passwall 的 xray-core 单包使用 golang1.27 工具链：
+#   8) [方式 B] 全局把默认 Go 工具链从 1.26 升到 1.27：
 #      xray-core 新版 go.mod 要求 Go 1.27，本 builder 默认 Go 1.26 会编译失败；
-#      只把该包 PKG_BUILD_DEPENDS 改为 golang1.27/host，底座不动、其他包缓存不失效，
-#      版本不写死、仍跟随 feed 最新（当前 26.11.9）。
+#      改 feeds/packages/lang/golang/golang-values.mk 的 GO_DEFAULT_VERSION:=1.27，
+#      所有写 golang/host 的包（含 xray-core）自动切到 1.27。
+#      影响面大：全部 Go 包重编、ccache 失效一轮；优势是一次到位、以后不需逐包处理。
 #
 # 调用位置: workflow 的 "Load & Validate full.config" 步骤中，
 #           cp -f "$GITHUB_WORKSPACE/$CONFIG_FILE" .config 之后、
@@ -141,34 +143,37 @@ else
     echo "--> 已追加 CONFIG_CCACHE=y（加速二次编译）"
 fi
 
-# ---------- 8. [方式 A] 让 xray-core 单包使用 Go 1.27 工具链 ----------
+# ---------- 8. [方式 B] 全局把默认 Go 工具链升到 1.27 ----------
 # 现象：make 编译 passwall_packages/xray-core 时报错
 #   "go: ../../go.mod requires go >= 1.27 (running go 1.26.12; GOTOOLCHAIN=local)"
 #   → make[3] Error 1 → 整个 world 编译 exit 2 失败。
-# 根因：xray-core 从 26.9.9 起 go.mod 要求 Go 1.27，而本 builder 默认 Go 1.26
-#   且 GOTOOLCHAIN=local（不允许临时下载 1.27 工具链）。
-# 原理（feeds/packages/lang/golang/golang-values.mk）：
-#   GO_HOST_VERSION := $(patsubst golang%/host,%,$(filter golang%/host,$(PKG_BUILD_DEPENDS)))
-#   即每个 Go 包的工具链版本由它自己 PKG_BUILD_DEPENDS 里的 golangX/host 决定，
-#   golang-package.mk 据此把 PATH 指向 lib/go-$(GO_HOST_VERSION)/bin。
-# 做法：把 xray-core 的 golang/host 改为 golang1.27/host。于是只有 xray-core
-#   触发 golang1.27/host 工具链并用 1.27 编译；其他 Go 包仍用默认 1.26，
-#   底座不动，已缓存的其他包 ccache 命中不受影响。
-# 版本/哈希不写死：保留 feed 自带的最新 xray-core（当前 26.11.9），随 feed 升级。
-# golang1.27（1.27.5）已在 ImmortalWrt 25.12 的 packages feed 中，无需额外加源。
-XRAY_MK="feeds/passwall_packages/xray-core/Makefile"
-if [ -f "$XRAY_MK" ]; then
-    if grep -q 'golang1.27/host' "$XRAY_MK"; then
-        echo "--> xray-core 已使用 golang1.27/host，无需改动"
-    elif grep -q 'golang/host' "$XRAY_MK"; then
-        sed -i 's|golang/host|golang1.27/host|' "$XRAY_MK"
-        echo "--> 已将 xray-core 切换为 golang1.27/host（单包用 Go 1.27；版本随 feed 最新）"
+# 根因：xray-core 从 26.9.9 起 go.mod 要求 Go 1.27，而 ImmortalWrt 25.12 的
+#   packages feed 里 GO_DEFAULT_VERSION:=1.26，且 GOTOOLCHAIN=local（不临时下载新工具链）。
+# 原理（已核实 25.12 分支源码）：
+#   - feeds/packages/lang/golang/golang-values.mk: GO_DEFAULT_VERSION:=1.26
+#   - 默认 golang 包是 dummy：PKG_VERSION:=$(GO_DEFAULT_VERSION)，
+#     HOST_BUILD_DEPENDS:=golang$(PKG_VERSION)/host
+#   所有写 PKG_BUILD_DEPENDS:=golang/host 的包都走这个默认版本。
+# 做法：把 GO_DEFAULT_VERSION 改为 1.27。于是全部 Go 包（含 xray-core）
+#   都通过 golang/host → golang1.27/host 用 1.27 编译，一次到位。
+# golang1.27（1.27.5）已在 25.12 的 packages feed 中，无需额外加源。
+# 代价：所有 Go 包工具链变了 → 首次全量重编、之前的编译缓存会失效一轮。
+# 注意：直接改 feeds 源目录 Makefile（不是 package/feeds 软链），编译读的是源目录；
+#   每次 feeds update 会重新拉取，但本脚本在 defconfig 前、download 前执行，幂等。
+GO_VALUES="feeds/packages/lang/golang/golang-values.mk"
+if [ -f "$GO_VALUES" ]; then
+    if grep -q '^GO_DEFAULT_VERSION:=1.27' "$GO_VALUES"; then
+        echo "--> GO_DEFAULT_VERSION 已是 1.27，无需改动"
+    elif grep -q '^GO_DEFAULT_VERSION:=' "$GO_VALUES"; then
+        cur_go=$(grep -m1 '^GO_DEFAULT_VERSION:=' "$GO_VALUES" | sed 's/.*:=//')
+        sed -i 's|^GO_DEFAULT_VERSION:=.*|GO_DEFAULT_VERSION:=1.27|' "$GO_VALUES"
+        echo "--> 已将 GO_DEFAULT_VERSION ${cur_go} 全局升到 1.27（所有 golang/host 包生效）"
     else
-        echo "--> [WARN] xray-core Makefile 中未找到 golang/host，请人工检查 PKG_BUILD_DEPENDS 行"
+        echo "--> [WARN] ${GO_VALUES} 中未找到 GO_DEFAULT_VERSION 行，请人工检查"
     fi
 else
-    echo "--> [WARN] 未找到 ${XRAY_MK}（passwall feed 可能未安装），跳过 Go 工具链切换"
-    echo "-->       若编译时报 go>=1.27 错误，请确认 diy-passwall-pre.sh 已接入 feed"
+    echo "--> [WARN] 未找到 ${GO_VALUES}（packages feed 可能未安装），跳过 Go 版本升级"
+    echo "-->       若编译时报 go>=1.27 错误，请确认 packages feed 已正常 update/install"
 fi
 
 echo "--> patch-config.sh 完成"
