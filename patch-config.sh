@@ -6,8 +6,10 @@
 #   3) 处理 v2ray-geodata 双源冲突
 #   4) 扩容 overlay：CONFIG_TARGET_ROOTFS_PARTSIZE 1024 -> 2048（2GB）
 #   7) 启用 ccache：CONFIG_CCACHE=y（配合 workflow 的 actions/cache 缓存加速二次编译）
-#   8) 将 passwall 的 xray-core 锁定到 26.7.28：26.9.9+ 的 go.mod 要求 Go 1.27，
-#      而本 builder 是 Go 1.26 + GOTOOLCHAIN=local，会编译失败（exit 2）。
+#   8) [方式 A] 让 passwall 的 xray-core 单包使用 golang1.27 工具链：
+#      xray-core 新版 go.mod 要求 Go 1.27，本 builder 默认 Go 1.26 会编译失败；
+#      只把该包 PKG_BUILD_DEPENDS 改为 golang1.27/host，底座不动、其他包缓存不失效，
+#      版本不写死、仍跟随 feed 最新（当前 26.11.9）。
 #
 # 调用位置: workflow 的 "Load & Validate full.config" 步骤中，
 #           cp -f "$GITHUB_WORKSPACE/$CONFIG_FILE" .config 之后、
@@ -139,35 +141,33 @@ else
     echo "--> 已追加 CONFIG_CCACHE=y（加速二次编译）"
 fi
 
-# ---------- 8. 修复 xray-core 的 Go 版本不兼容 ----------
+# ---------- 8. [方式 A] 让 xray-core 单包使用 Go 1.27 工具链 ----------
 # 现象：make 编译 passwall_packages/xray-core 时报错
 #   "go: ../../go.mod requires go >= 1.27 (running go 1.26.12; GOTOOLCHAIN=local)"
 #   → make[3] Error 1 → 整个 world 编译 exit 2 失败。
-# 根因：xray-core 从 26.9.9 起 go.mod 要求 Go 1.27，而 ImmortalWrt 25.12 的
-#   默认 Go 是 1.26（GO_DEFAULT_VERSION:=1.26），且 go 构建强制 GOTOOLCHAIN=local
-#   （不允许自动下载 1.27 工具链）。
-# 修复：把 feed 里的 xray-core 锁定回 26.7.28（最后一个 go.mod=go 1.26 的版本），
-#   并同步替换为该版本已验证的 PKG_HASH。26.7.28 tarball 的 sha256 已实测匹配
-#   a9afe86349c7bd3e6cae60125e62a5ada09d102e1a2760623e77c24a84dbfb46。
-# 说明：直接改 feeds/ 下的源 Makefile（不是 package/feeds 软链），因为后续
-#   make download / compile 读的是 feeds 源目录；每次 feeds update 后会重新拉取，
-#   但本脚本在 defconfig 前、download 前执行，所以每次都能重新锁定，幂等。
+# 根因：xray-core 从 26.9.9 起 go.mod 要求 Go 1.27，而本 builder 默认 Go 1.26
+#   且 GOTOOLCHAIN=local（不允许临时下载 1.27 工具链）。
+# 原理（feeds/packages/lang/golang/golang-values.mk）：
+#   GO_HOST_VERSION := $(patsubst golang%/host,%,$(filter golang%/host,$(PKG_BUILD_DEPENDS)))
+#   即每个 Go 包的工具链版本由它自己 PKG_BUILD_DEPENDS 里的 golangX/host 决定，
+#   golang-package.mk 据此把 PATH 指向 lib/go-$(GO_HOST_VERSION)/bin。
+# 做法：把 xray-core 的 golang/host 改为 golang1.27/host。于是只有 xray-core
+#   触发 golang1.27/host 工具链并用 1.27 编译；其他 Go 包仍用默认 1.26，
+#   底座不动，已缓存的其他包 ccache 命中不受影响。
+# 版本/哈希不写死：保留 feed 自带的最新 xray-core（当前 26.11.9），随 feed 升级。
+# golang1.27（1.27.5）已在 ImmortalWrt 25.12 的 packages feed 中，无需额外加源。
 XRAY_MK="feeds/passwall_packages/xray-core/Makefile"
-XRAY_VER="26.7.28"
-XRAY_HASH="a9afe86349c7bd3e6cae60125e62a5ada09d102e1a2760623e77c24a84dbfb46"
 if [ -f "$XRAY_MK" ]; then
-    cur_ver=$(grep -m1 '^PKG_VERSION:=' "$XRAY_MK" | sed 's/.*:=//')
-    if [ "$cur_ver" != "$XRAY_VER" ]; then
-        sed -i -E "s|^PKG_VERSION:=.*|PKG_VERSION:=${XRAY_VER}|" "$XRAY_MK"
-        sed -i -E "s|^PKG_HASH:=.*|PKG_HASH:=${XRAY_HASH}|" "$XRAY_MK"
-        echo "--> 已将 xray-core ${cur_ver} 锁定为 ${XRAY_VER}（兼容 Go 1.26，修复编译失败）"
+    if grep -q 'golang1.27/host' "$XRAY_MK"; then
+        echo "--> xray-core 已使用 golang1.27/host，无需改动"
+    elif grep -q 'golang/host' "$XRAY_MK"; then
+        sed -i 's|golang/host|golang1.27/host|' "$XRAY_MK"
+        echo "--> 已将 xray-core 切换为 golang1.27/host（单包用 Go 1.27；版本随 feed 最新）"
     else
-        echo "--> xray-core 已是 ${XRAY_VER}，无需改动"
-        # 即便版本对，也强制校正 hash，防止 feed 半更新导致 hash 不匹配
-        sed -i -E "s|^PKG_HASH:=.*|PKG_HASH:=${XRAY_HASH}|" "$XRAY_MK"
+        echo "--> [WARN] xray-core Makefile 中未找到 golang/host，请人工检查 PKG_BUILD_DEPENDS 行"
     fi
 else
-    echo "--> [WARN] 未找到 ${XRAY_MK}（passwall feed 可能未安装），跳过 xray-core 锁定"
+    echo "--> [WARN] 未找到 ${XRAY_MK}（passwall feed 可能未安装），跳过 Go 工具链切换"
     echo "-->       若编译时报 go>=1.27 错误，请确认 diy-passwall-pre.sh 已接入 feed"
 fi
 
