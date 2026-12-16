@@ -6,6 +6,8 @@
 #   3) 处理 v2ray-geodata 双源冲突
 #   4) 扩容 overlay：CONFIG_TARGET_ROOTFS_PARTSIZE 1024 -> 2048（2GB）
 #   7) 启用 ccache：CONFIG_CCACHE=y（配合 workflow 的 actions/cache 缓存加速二次编译）
+#   8) 将 passwall 的 xray-core 锁定到 26.7.28：26.9.9+ 的 go.mod 要求 Go 1.27，
+#      而本 builder 是 Go 1.26 + GOTOOLCHAIN=local，会编译失败（exit 2）。
 #
 # 调用位置: workflow 的 "Load & Validate full.config" 步骤中，
 #           cp -f "$GITHUB_WORKSPACE/$CONFIG_FILE" .config 之后、
@@ -135,6 +137,38 @@ elif grep -q '^CONFIG_CCACHE=' .config; then
 else
     echo 'CONFIG_CCACHE=y' >> .config
     echo "--> 已追加 CONFIG_CCACHE=y（加速二次编译）"
+fi
+
+# ---------- 8. 修复 xray-core 的 Go 版本不兼容 ----------
+# 现象：make 编译 passwall_packages/xray-core 时报错
+#   "go: ../../go.mod requires go >= 1.27 (running go 1.26.12; GOTOOLCHAIN=local)"
+#   → make[3] Error 1 → 整个 world 编译 exit 2 失败。
+# 根因：xray-core 从 26.9.9 起 go.mod 要求 Go 1.27，而 ImmortalWrt 25.12 的
+#   默认 Go 是 1.26（GO_DEFAULT_VERSION:=1.26），且 go 构建强制 GOTOOLCHAIN=local
+#   （不允许自动下载 1.27 工具链）。
+# 修复：把 feed 里的 xray-core 锁定回 26.7.28（最后一个 go.mod=go 1.26 的版本），
+#   并同步替换为该版本已验证的 PKG_HASH。26.7.28 tarball 的 sha256 已实测匹配
+#   a9afe86349c7bd3e6cae60125e62a5ada09d102e1a2760623e77c24a84dbfb46。
+# 说明：直接改 feeds/ 下的源 Makefile（不是 package/feeds 软链），因为后续
+#   make download / compile 读的是 feeds 源目录；每次 feeds update 后会重新拉取，
+#   但本脚本在 defconfig 前、download 前执行，所以每次都能重新锁定，幂等。
+XRAY_MK="feeds/passwall_packages/xray-core/Makefile"
+XRAY_VER="26.7.28"
+XRAY_HASH="a9afe86349c7bd3e6cae60125e62a5ada09d102e1a2760623e77c24a84dbfb46"
+if [ -f "$XRAY_MK" ]; then
+    cur_ver=$(grep -m1 '^PKG_VERSION:=' "$XRAY_MK" | sed 's/.*:=//')
+    if [ "$cur_ver" != "$XRAY_VER" ]; then
+        sed -i -E "s|^PKG_VERSION:=.*|PKG_VERSION:=${XRAY_VER}|" "$XRAY_MK"
+        sed -i -E "s|^PKG_HASH:=.*|PKG_HASH:=${XRAY_HASH}|" "$XRAY_MK"
+        echo "--> 已将 xray-core ${cur_ver} 锁定为 ${XRAY_VER}（兼容 Go 1.26，修复编译失败）"
+    else
+        echo "--> xray-core 已是 ${XRAY_VER}，无需改动"
+        # 即便版本对，也强制校正 hash，防止 feed 半更新导致 hash 不匹配
+        sed -i -E "s|^PKG_HASH:=.*|PKG_HASH:=${XRAY_HASH}|" "$XRAY_MK"
+    fi
+else
+    echo "--> [WARN] 未找到 ${XRAY_MK}（passwall feed 可能未安装），跳过 xray-core 锁定"
+    echo "-->       若编译时报 go>=1.27 错误，请确认 diy-passwall-pre.sh 已接入 feed"
 fi
 
 echo "--> patch-config.sh 完成"
