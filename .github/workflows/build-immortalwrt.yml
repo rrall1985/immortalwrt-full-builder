@@ -99,6 +99,13 @@ jobs:
       run: |
         cd /workdir/openwrt
         [ -e $GITHUB_WORKSPACE/$DIY_P1_SH ] && chmod +x $GITHUB_WORKSPACE/$DIY_P1_SH && $GITHUB_WORKSPACE/$DIY_P1_SH
+  
+    - name: 接入 Passwall 源 (Pre)
+      working-directory: /workdir/openwrt
+      run: |
+        [ -e "$GITHUB_WORKSPACE/diy-passwall-pre.sh" ] && \
+          chmod +x "$GITHUB_WORKSPACE/diy-passwall-pre.sh" && \
+          $GITHUB_WORKSPACE/diy-passwall-pre.sh
 
     - name: 更新并安装 Feeds 扩展包 (Update & Install Feeds)
       run: |
@@ -124,6 +131,7 @@ jobs:
         echo "--> 正在载入核心全量编译配置: $CONFIG_FILE"
         echo "=================================================="
         cp -f "$GITHUB_WORKSPACE/$CONFIG_FILE" .config
+                [ -e "$GITHUB_WORKSPACE/patch-config.sh" ] && chmod +x "$GITHUB_WORKSPACE/patch-config.sh" && $GITHUB_WORKSPACE/patch-config.sh
         sed -i -E '/^CONFIG_LINUX_6_[0-9]+=/d' .config
         sed -i -E '/^CONFIG_FEED_video=/d' .config
         echo "# CONFIG_FEED_video is not set" >> .config
@@ -141,6 +149,13 @@ jobs:
       run: |
         cd /workdir/openwrt
         [ -e $GITHUB_WORKSPACE/$DIY_P2_SH ] && chmod +x $GITHUB_WORKSPACE/$DIY_P2_SH && $GITHUB_WORKSPACE/$DIY_P2_SH
+  
+    - name: 预装 Open-Box 到固件 (Inject Open-Box)
+      working-directory: /workdir/openwrt
+      run: |
+        [ -e "$GITHUB_WORKSPACE/diy-openbox.sh" ] && \
+          chmod +x "$GITHUB_WORKSPACE/diy-openbox.sh" && \
+          $GITHUB_WORKSPACE/diy-openbox.sh
 
     - name: 预下载依赖软件包 (Download DL Package Sources)
       run: |
