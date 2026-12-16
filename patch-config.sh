@@ -5,6 +5,7 @@
 #   2) 关闭 Docker 相关 7 个包（保留 FUSE 3 项，按用户选择）
 #   3) 处理 v2ray-geodata 双源冲突
 #   4) 扩容 overlay：CONFIG_TARGET_ROOTFS_PARTSIZE 1024 -> 2048（2GB）
+#   7) 启用 ccache：CONFIG_CCACHE=y（配合 workflow 的 actions/cache 缓存加速二次编译）
 #
 # 调用位置: workflow 的 "Load & Validate full.config" 步骤中，
 #           cp -f "$GITHUB_WORKSPACE/$CONFIG_FILE" .config 之后、
@@ -119,5 +120,21 @@ for p in bash ruby ruby-yaml; do
         echo "--> 已追加依赖 ${key}=y"
     fi
 done
+
+# ---------- 7. 启用 ccache（配合 workflow 缓存实现二次编译加速）----------
+# ImmortalWrt 25.12: config CCACHE 定义在 Config-devel.in，bool "Use ccache" if DEVEL，
+# 直接写 =y 会被 defconfig 保留。缓存目录默认 $TOPDIR/.ccache = /workdir/openwrt/.ccache，
+# CCACHE_BASEDIR=$(TOPDIR) 且 COMPILERCHECK 不含时间戳 → 跨构建命中稳定。
+# 必须在这里(defconfig 之前)开启；缓存持久化由 workflow 的 actions/cache 步骤负责。
+if grep -q '^# CONFIG_CCACHE is not set' .config; then
+    sed -i 's|^# CONFIG_CCACHE is not set|CONFIG_CCACHE=y|' .config
+    echo "--> 已启用 CONFIG_CCACHE（加速二次编译）"
+elif grep -q '^CONFIG_CCACHE=' .config; then
+    sed -i -E 's|^CONFIG_CCACHE=.*|CONFIG_CCACHE=y|' .config
+    echo "--> 已确认 CONFIG_CCACHE=y"
+else
+    echo 'CONFIG_CCACHE=y' >> .config
+    echo "--> 已追加 CONFIG_CCACHE=y（加速二次编译）"
+fi
 
 echo "--> patch-config.sh 完成"
