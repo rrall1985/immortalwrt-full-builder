@@ -261,6 +261,7 @@ jobs:
     - name: 发布固件至 GitHub Releases (Publish Release)
       id: release
       uses: softprops/action-gh-release@v2
+      continue-on-error: true
       if: steps.organize.outputs.status == 'success' && (github.event.inputs.upload_release != 'false')
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -308,6 +309,7 @@ jobs:
 
     - name: 上传固件至 OpenList 网盘并清理旧文件 (Upload to OpenList)
       if: steps.organize.outputs.status == 'success' && (github.event.inputs.upload_openlist != 'false')
+      continue-on-error: true
       env:
         OPENLIST_URL: ${{ secrets.OPENLIST_URL }}
         OPENLIST_USER: ${{ secrets.OPENLIST_USER }}
