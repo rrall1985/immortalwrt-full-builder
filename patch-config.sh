@@ -82,4 +82,42 @@ else
     echo "--> [WARN] 未找到 CONFIG_TARGET_ROOTFS_PARTSIZE，跳过扩容（请手动确认 full.config）"
 fi
 
+# ---------- 5. 附加实用插件（旁路由场景）----------
+# Lucky 全家桶 + OpenClash + 6 个未被 Lucky 覆盖的实用插件。
+# 说明：lucky/luci-app-lucky/luci-app-openclash 的符号来自外部 feed
+#       (diy-lucky.sh / diy-openclash.sh)，make defconfig 时才进入 Kconfig 树；
+#       此处先写好 =y 即可。i18n 由各自构建系统自动生成，无需单独写。
+for p in \
+    lucky luci-app-lucky luci-app-openclash \
+    luci-app-nlbwmon luci-app-watchcat luci-app-arpbind \
+    luci-app-vnstat2 luci-app-filebrowser luci-app-banip; do
+    key="CONFIG_PACKAGE_${p}"
+    if grep -q "^# ${key} is not set" .config; then
+        sed -i "s|^# ${key} is not set|${key}=y|" .config
+        echo "--> 已启用 ${p}"
+    elif grep -q "^${key}=" .config; then
+        echo "--> ${p} 已是 $(grep -m1 "^${key}=" .config)"
+    else
+        # lucky 符号来自外部 feed，full.config 里没有；直接追加
+        echo "${key}=y" >> .config
+        echo "--> 已追加 ${key}=y（外部 feed 包）"
+    fi
+done
+
+# ---------- 6. OpenClash 运行依赖 ----------
+# OpenClash 的 ruby/bash/ruby-yaml 在 full.config 里是 not set 或缺失；
+# 虽然 Makefile DEPENDS 会让 defconfig 自动收敛，这里显式打开以防遗漏。
+for p in bash ruby ruby-yaml; do
+    key="CONFIG_PACKAGE_${p}"
+    if grep -q "^# ${key} is not set" .config; then
+        sed -i "s|^# ${key} is not set|${key}=y|" .config
+        echo "--> 已启用 OpenClash 依赖 ${p}"
+    elif grep -q "^${key}=" .config; then
+        echo "--> 依赖 ${p} 已是 $(grep -m1 "^${key}=" .config)"
+    else
+        echo "${key}=y" >> .config
+        echo "--> 已追加依赖 ${key}=y"
+    fi
+done
+
 echo "--> patch-config.sh 完成"
