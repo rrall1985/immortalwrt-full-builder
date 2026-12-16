@@ -1,0 +1,85 @@
+#!/bin/bash
+# ==============================================================================
+# patch-config.sh — 在 make defconfig 之前修改 .config：
+#   1) 打开 luci-app-passwall 主包（full.config 里默认是 not set，子项已预留）
+#   2) 关闭 Docker 相关 7 个包（保留 FUSE 3 项，按用户选择）
+#   3) 处理 v2ray-geodata 双源冲突
+#   4) 扩容 overlay：CONFIG_TARGET_ROOTFS_PARTSIZE 1024 -> 2048（2GB）
+#
+# 调用位置: workflow 的 "Load & Validate full.config" 步骤中，
+#           cp -f "$GITHUB_WORKSPACE/$CONFIG_FILE" .config 之后、
+#           make defconfig 之前。
+#
+# 为什么在此处改：CONFIG 改动必须在 defconfig 之前落地，否则会被 defconfig
+# 依据 Kconfig 重新归一；Docker 依赖链也必须让 defconfig 自动重新收敛。
+# ==============================================================================
+set -e
+
+echo "=================================================="
+echo "--> 修改 .config：启用 Passwall / 关闭 Docker"
+echo "=================================================="
+
+# ---------- 1. 打开 Passwall 主包 ----------
+# 新版 full.config(nimo7735 同步后)已彻底删除 passwall 主包行与全部 INCLUDE_* 子项，
+# 故无论"注释行/不存在"都要兜底写入 =y。
+# 只要 feed 已接入(见 diy-passwall-pre.sh)、make defconfig 时符号存在，
+# x86_64 下 xray/sing-box/geoview/smartdns 等核心子项由 Makefile 的 default y 自动收敛。
+if grep -q '^CONFIG_PACKAGE_luci-app-passwall=' .config; then
+    sed -i 's|^CONFIG_PACKAGE_luci-app-passwall=.*|CONFIG_PACKAGE_luci-app-passwall=y|' .config
+    echo "--> 已将 luci-app-passwall 置为 =y"
+elif grep -q '^# CONFIG_PACKAGE_luci-app-passwall is not set' .config; then
+    sed -i 's|^# CONFIG_PACKAGE_luci-app-passwall is not set|CONFIG_PACKAGE_luci-app-passwall=y|' .config
+    echo "--> 已启用 luci-app-passwall（原为 not set）"
+else
+    echo 'CONFIG_PACKAGE_luci-app-passwall=y' >> .config
+    echo "--> 主包行不存在，已追加 CONFIG_PACKAGE_luci-app-passwall=y"
+fi
+
+# 显式打开核心子项（新版 full.config 把这些符号全删了，不写则靠 Makefile default y 兜底；
+# 显式写入可确保联网所需核心与旧版功能一致）。符号名取自当前 passwall Makefile。
+# 透明代理选用 nftables 版（本 builder 用 firewall4）。
+for sub in \
+    Nftables_Transparent_Proxy \
+    INCLUDE_Geoview INCLUDE_SmartDNS INCLUDE_Haproxy \
+    INCLUDE_Shadowsocks_Rust_Client INCLUDE_ShadowsocksR_Libev_Client \
+    INCLUDE_Simple_Obfs INCLUDE_SingBox INCLUDE_V2ray_Plugin INCLUDE_Xray; do
+    key="CONFIG_PACKAGE_luci-app-passwall_${sub}"
+    if grep -q "^# ${key} is not set" .config; then
+        sed -i "s|^# ${key} is not set|${key}=y|" .config
+    elif ! grep -q "^${key}=" .config; then
+        echo "${key}=y" >> .config
+    fi
+    echo "--> 子项 ${sub}=y"
+done
+
+# ---------- 2. 关闭 Docker（保留 FUSE）----------
+# 需要关闭的 7 项；kmod-fuse / libfuse3 / fuse3-utils 保留不动。
+for p in containerd docker docker-compose dockerd runc luci-app-dockerman luci-i18n-dockerman-zh-cn; do
+    if grep -q "^CONFIG_PACKAGE_${p}=y" .config; then
+        sed -i "s|^CONFIG_PACKAGE_${p}=y|# CONFIG_PACKAGE_${p} is not set|" .config
+        echo "--> 已关闭 CONFIG_PACKAGE_${p}"
+    fi
+done
+
+# ---------- 3. v2ray-geodata 双源冲突 ----------
+# diy-part1.sh 在 package/custom-apps/v2ray-geodata 放了带时间戳补丁的 custom 版，
+# passwall_packages feed 也提供同名包。feeds install 后会出现两个软链，
+# 编译期 menuconfig/scan 会报 duplicate。保留 custom 版（作者特意打的补丁），
+# 删除 passwall feed 下 installed 的软链。
+PW_GEO_LINK="package/feeds/passwall_packages/v2ray-geodata"
+if [ -L "$PW_GEO_LINK" ] || [ -d "$PW_GEO_LINK" ]; then
+    rm -rf "$PW_GEO_LINK"
+    echo "--> 已移除 ${PW_GEO_LINK}，保留 custom-apps 的补丁版 geodata"
+fi
+
+# ---------- 4. 扩容 overlay 到 2GB ----------
+# full.config 中该行为: CONFIG_TARGET_ROOTFS_PARTSIZE=1024
+# 改成 2048 后 rootfs 分区约 2GB，overlay 可用约 1.9GB；镜像文件涨到约 2.1GB。
+if grep -q '^CONFIG_TARGET_ROOTFS_PARTSIZE=' .config; then
+    sed -i -E 's|^CONFIG_TARGET_ROOTFS_PARTSIZE=.*|CONFIG_TARGET_ROOTFS_PARTSIZE=2048|' .config
+    echo "--> 已扩容 rootfs 分区到 2048 MiB（overlay 约 1.9GB）"
+else
+    echo "--> [WARN] 未找到 CONFIG_TARGET_ROOTFS_PARTSIZE，跳过扩容（请手动确认 full.config）"
+fi
+
+echo "--> patch-config.sh 完成"
