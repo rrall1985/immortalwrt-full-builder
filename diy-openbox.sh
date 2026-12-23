@@ -10,33 +10,66 @@
 set -e
 
 # ---------- 可配置 ----------
-OPENBOX_VERSION="${OPENBOX_VERSION:-v0.1.516}"
+# 默认走 GitHub 的 releases/latest/download 固定端点，自动跟随官方最新版，
+# 不再写死版本号（官方会清理旧版资产，写死版本迟早 404）。
+# 如需锁定某个版本，可给 workflow 传环境变量 OPENBOX_VERSION=v0.1.526 覆盖。
+OPENBOX_VERSION="${OPENBOX_VERSION:-latest}"
 REPO="liandu2024/Open-Box"
 ARCH="x64"                       # 本 builder 固定 x86_64；arm64 机器改成 arm64
 PANEL_PORT="${PANEL_PORT:-3036}"
 # -----------------------------
 
-echo "=================================================="
-echo "--> 注入 Open-Box ${OPENBOX_VERSION} (${ARCH}) 到固件"
-echo "=================================================="
-
 PKG="open-box-linux-${ARCH}.tar.gz"
-BASE="https://github.com/${REPO}/releases/download/${OPENBOX_VERSION}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# 1. 下载官方完整包 + 校验（失败即中止，避免把坏二进制固化进固件）
-echo "--> 下载 ${PKG} (~57MB)..."
-curl -fL --retry 3 --retry-delay 2 -o "$TMP/$PKG" "$BASE/$PKG"
-curl -fL --retry 3 -o "$TMP/$PKG.sha256" "$BASE/$PKG.sha256"
+# 1. 确定下载基址：
+#    - 未指定版本 / latest → releases/latest/download（github 自动重定向到最新 tag，
+#      不依赖 API、不受限流影响、无需解析版本号，最稳）
+#    - 指定了具体版本 → releases/download/<版本>（便于锁版/回滚）
+if [ -n "${OPENBOX_VERSION}" ] && [ "${OPENBOX_VERSION}" != "latest" ]; then
+    BASE="https://github.com/${REPO}/releases/download/${OPENBOX_VERSION}"
+    DISPLAY_VER="${OPENBOX_VERSION}"
+else
+    BASE="https://github.com/${REPO}/releases/latest/download"
+    # 仅用于日志显示实际版本号；解析失败也不影响下载（容错，不作为失败点）
+    DETECTED_VER="$(curl -fsSI -m 20 "https://github.com/${REPO}/releases/latest" \
+                    | grep -i '^location:' | tail -1 | tr -d '\r' \
+                    | sed -n 's|.*/tag/||p' || true)"
+    DISPLAY_VER="${DETECTED_VER:-latest}"
+fi
+
+echo "=================================================="
+echo "--> 注入 Open-Box ${DISPLAY_VER} (${ARCH}) 到固件"
+echo "=================================================="
+
+# 2. 下载官方完整包 + 校验（失败即中止，避免把坏二进制固化进固件）
+echo "--> 下载 ${PKG} (~57MB) 来自 ${BASE} ..."
+curl -fL --connect-timeout 20 --retry 3 --retry-delay 2 -o "$TMP/$PKG" "$BASE/$PKG"
+curl -fL --connect-timeout 20 --retry 3 --retry-delay 2 -o "$TMP/$PKG.sha256" "$BASE/$PKG.sha256"
 ( cd "$TMP" && sha256sum -c "$PKG.sha256" )
 
-# 2. 解包并铺到 /opt/open-box（与官方 install.sh 的 INSTALL_ROOT 一致）
+# 3. 解包并铺到 /opt/open-box（与官方 install.sh 的 INSTALL_ROOT 一致）
 ROOT="files/opt/open-box"
 mkdir -p "$ROOT"
 tar -xzf "$TMP/$PKG" -C "$ROOT"
 
-# 3. 系统级入口文件（照搬 install.sh 的复制动作）
+# 4. 校验包内关键路径（新版若改目录结构，这里给出清晰报错，避免 install 静默失败）
+for p in \
+    "openwrt/initd/openbox" \
+    "openwrt/initd/openbox-panel" \
+    "openwrt/luci/root/usr/share/luci/menu.d/luci-app-openbox.json" \
+    "openwrt/luci/root/usr/share/rpcd/acl.d/luci-app-openbox.json" \
+    "openwrt/luci/htdocs/luci-static/resources/view/openbox/main.js" \
+    "openwrt/luci/root/usr/lib/lua/luci/controller/openbox_compat.lua" \
+    "openwrt/bin/open-box"; do
+    if [ ! -f "$ROOT/$p" ]; then
+        echo "--> [ERROR] 新版包内缺少必需文件: $p（官方可能调整了目录结构，请检查 ${DISPLAY_VER}）"
+        exit 1
+    fi
+done
+
+# 5. 系统级入口文件（照搬 install.sh 的复制动作）
 mkdir -p files/etc/init.d \
          files/usr/share/luci/menu.d \
          files/usr/share/rpcd/acl.d \
@@ -54,15 +87,15 @@ install -m 644 "$ROOT/openwrt/luci/htdocs/luci-static/resources/view/openbox/mai
 install -m 644 "$ROOT/openwrt/luci/root/usr/lib/lua/luci/controller/openbox_compat.lua" \
                files/usr/lib/lua/luci/controller/openbox_compat.lua
 
-# 4. 命令行工具软链：/usr/bin/open-box -> /opt/open-box/openwrt/bin/open-box
+# 6. 命令行工具软链：/usr/bin/open-box -> /opt/open-box/openwrt/bin/open-box
 mkdir -p files/usr/bin
 ln -sf /opt/open-box/openwrt/bin/open-box files/usr/bin/open-box
 
-# 5. 面板端口：写入 data/panel-port（init 脚本读取它；老版本无文件时默认 2026）
+# 7. 面板端口：写入 data/panel-port（init 脚本读取它；老版本无文件时默认 2026）
 mkdir -p "$ROOT/data" files/etc/uci-defaults
 echo "$PANEL_PORT" > "$ROOT/data/panel-port"
 
-# 6. 首次开机自启:enable 面板服务即可。
+# 8. 首次开机自启:enable 面板服务即可。
 #    内核服务 openbox 故意不 enable —— 需在面板里填好订阅/节点后再由面板启动，
 #    这与官方 install.sh 的行为一致（只 enable/start openbox-panel）。
 #    files/ 覆盖层里的 init 脚本默认不会自动 enable，用 uci-defaults 在首启时 enable。
@@ -74,5 +107,5 @@ exit 0
 EOF
 chmod 755 files/etc/uci-defaults/98-openbox
 
-echo "--> Open-Box ${OPENBOX_VERSION} 已铺入 files/ 覆盖层，将随固件固化。"
+echo "--> Open-Box ${DISPLAY_VER} 已铺入 files/ 覆盖层，将随固件固化。"
 echo "--> 面板端口: ${PANEL_PORT}；首次进面板设置密码与订阅。"
