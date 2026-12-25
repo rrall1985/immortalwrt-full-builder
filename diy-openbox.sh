@@ -109,12 +109,14 @@ chmod 755 files/etc/uci-defaults/98-openbox
 
 # 9. sysupgrade 保留：升级固件时自动保留 /opt/open-box/data 配置，
 #    避免每次更新固件后 Open-Box 的订阅、节点、面板设置都丢失。
+#    注意：/lib/upgrade/keep.d/* 是【纯文本路径列表】（每行一个路径），
+#    由 /sbin/sysupgrade 的 list_static_conffiles 用 sed 读取后传给 find，
+#    ★不是可执行脚本★。写成 #!/bin/sh + echo 会导致路径不被识别、升级必丢配置。
 mkdir -p files/lib/upgrade/keep.d
 cat > files/lib/upgrade/keep.d/openbox <<'EOF'
-#!/bin/sh
-echo "/opt/open-box/data"
+/opt/open-box/data
 EOF
-chmod 755 files/lib/upgrade/keep.d/openbox
+chmod 644 files/lib/upgrade/keep.d/openbox
 
 echo "--> Open-Box ${DISPLAY_VER} 已铺入 files/ 覆盖层，将随固件固化。"
 echo "--> 面板端口: ${PANEL_PORT}；首次进面板设置密码与订阅。"
