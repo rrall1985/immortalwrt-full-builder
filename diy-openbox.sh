@@ -103,6 +103,11 @@ cat > files/etc/uci-defaults/98-openbox <<'EOF'
 #!/bin/sh
 /etc/init.d/openbox-panel enable >/dev/null 2>&1
 /etc/init.d/openbox-panel start  >/dev/null 2>&1
+# 自愈双保险：确保 /etc/sysupgrade.conf 含 /opt/open-box/data。
+# /etc/sysupgrade.conf 位于 /etc 下，会随 sysupgrade 默认保留；
+# 一旦写入，后续每次升级都多一层纯路径保留兜底，即便 keep.d 异常也不丢配置。
+grep -qxF '/opt/open-box/data' /etc/sysupgrade.conf 2>/dev/null || \
+    echo '/opt/open-box/data' >> /etc/sysupgrade.conf
 exit 0
 EOF
 chmod 755 files/etc/uci-defaults/98-openbox
