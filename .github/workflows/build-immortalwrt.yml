@@ -186,6 +186,13 @@ jobs:
           chmod +x "$GITHUB_WORKSPACE/diy-lan-bridge.sh" && \
           $GITHUB_WORKSPACE/diy-lan-bridge.sh
 
+    - name: 注入 VMware Tools 自启脚本 (Inject VMware Tools)
+      working-directory: /workdir/openwrt
+      run: |
+        [ -e "$GITHUB_WORKSPACE/diy-vmtools.sh" ] && \
+          chmod +x "$GITHUB_WORKSPACE/diy-vmtools.sh" && \
+          $GITHUB_WORKSPACE/diy-vmtools.sh
+
     - name: 预下载依赖软件包 (Download DL Package Sources)
       run: |
         cd /workdir/openwrt
