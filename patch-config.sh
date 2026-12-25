@@ -111,6 +111,23 @@ for p in \
     fi
 done
 
+# ---------- 5b. VMware Tools（ESXi 虚拟机 guest 用）----------
+# open-vm-tools 来自官方 packages feed (utils/open-vm-tools)，@TARGET_x86，
+# 纯用户态(--without-kernel-modules)，提供 ESXi 心跳/时间同步/优雅关机，
+# 装后 ESXi 不再提示"未安装 VMware Tools"。
+# 服务 vmtoolsd 是否开机自启由 diy-vmtools.sh 注入的 uci-defaults 按环境决定
+# （仅检测在 VMware guest 内才 enable，避免物理机/PVE 下空转）。
+if grep -q '^# CONFIG_PACKAGE_open-vm-tools is not set' .config; then
+    sed -i 's|^# CONFIG_PACKAGE_open-vm-tools is not set|CONFIG_PACKAGE_open-vm-tools=y|' .config
+    echo "--> 已启用 open-vm-tools（VMware Tools）"
+elif grep -q '^CONFIG_PACKAGE_open-vm-tools=' .config; then
+    sed -i -E 's|^CONFIG_PACKAGE_open-vm-tools=.*|CONFIG_PACKAGE_open-vm-tools=y|' .config
+    echo "--> 已确认 CONFIG_PACKAGE_open-vm-tools=y"
+else
+    echo 'CONFIG_PACKAGE_open-vm-tools=y' >> .config
+    echo "--> 已追加 CONFIG_PACKAGE_open-vm-tools=y"
+fi
+
 # ---------- 6. OpenClash 运行依赖 ----------
 # OpenClash 的 ruby/bash/ruby-yaml 在 full.config 里是 not set 或缺失；
 # 虽然 Makefile DEPENDS 会让 defconfig 自动收敛，这里显式打开以防遗漏。
