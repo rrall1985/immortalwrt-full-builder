@@ -1,0 +1,1 @@
+{"luci-app-owrtmcp":{"description":"Grant access to Muse MCP configuration","read":{"file":{"/etc/init.d/owrtmcp status":["exec"],"/tmp/owrtmcp-audit.log":["read"]},"uci":["owrtmcp"]},"write":{"file":{"/etc/init.d/owrtmcp restart":["exec"],"/etc/init.d/owrtmcp start":["exec"],"/etc/init.d/owrtmcp stop":["exec"]},"uci":["owrtmcp"]}}}

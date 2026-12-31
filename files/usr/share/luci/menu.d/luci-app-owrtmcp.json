@@ -1,0 +1,1 @@
+{"admin/services/owrtmcp":{"action":{"path":"owrtmcp","type":"view"},"depends":{"acl":["luci-app-owrtmcp"],"uci":{"owrtmcp":true}},"order":90,"title":"Muse MCP"}}

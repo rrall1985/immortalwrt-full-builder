@@ -1,0 +1,6 @@
+config owrtmcp 'main'
+	option enabled '0'
+	option port '18089'
+	option token ''
+	option allow_write '0'
+	option bind '0.0.0.0'
