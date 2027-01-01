@@ -1,0 +1,34 @@
+#!/bin/sh /etc/rc.common
+# romupgrade 定时自动升级: enabled=1 时写入 cron, 每天指定时间检查并升级
+START=99
+STOP=10
+USE_PROCD=1
+
+start_service() {
+	local enabled hour minute
+	config_load romupgrade
+	config_get_bool enabled main enabled 0
+	config_get hour main hour 4
+	config_get minute main minute 30
+	# 先清掉旧的 romupgrade cron 行
+	if [ -f /etc/crontabs/root ]; then
+		sed -i '/romupgrade\.sh/d' /etc/crontabs/root
+	fi
+	if [ "$enabled" -eq 1 ]; then
+		mkdir -p /etc/crontabs
+		echo "$minute $hour * * * /usr/libexec/romupgrade.sh upgrade >> /tmp/romupgrade.log 2>&1" >> /etc/crontabs/root
+		logger -t romupgrade "定时自动升级已启用: 每天 ${hour}:${minute}"
+	fi
+	/etc/init.d/cron restart 2>/dev/null
+	procd_open_instance
+	procd_set_param command /bin/true
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger romupgrade
+}
+
+reload_service() {
+	start
+}

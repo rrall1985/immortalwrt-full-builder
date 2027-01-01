@@ -1,0 +1,5 @@
+config romupgrade 'main'
+	option enabled '0'
+	option hour '4'
+	option minute '30'
+	option keep_config '1'

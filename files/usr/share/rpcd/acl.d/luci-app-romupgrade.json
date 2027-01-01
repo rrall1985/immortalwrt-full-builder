@@ -1,0 +1,19 @@
+{
+	"luci-app-romupgrade": {
+		"description": "Grant access to ROM online upgrade",
+		"read": {
+			"file": {
+				"/usr/libexec/romupgrade.sh check": [ "exec" ],
+				"/tmp/romupgrade.log": [ "read" ]
+			},
+			"uci": [ "romupgrade" ]
+		},
+		"write": {
+			"file": {
+				"/usr/libexec/romupgrade.sh upgrade --force": [ "exec" ],
+				"/etc/init.d/romupgrade restart": [ "exec" ]
+			},
+			"uci": [ "romupgrade" ]
+		}
+	}
+}

@@ -105,6 +105,11 @@ if [ -e "$GITHUB_WORKSPACE/diy-ange.sh" ]; then
   "$GITHUB_WORKSPACE/diy-ange.sh"
 fi
 
+# 7.2 注入固件版本标记 (ROM 在线升级判断新版用, 格式与 Release tag 一致, 时间为编译开始)
+mkdir -p files/etc
+echo "ImmortalWrt-Full-25.12-$(date +'%Y%m%d-%H%M')" > files/etc/rrall_version
+echo "--> 固件版本标记: $(cat files/etc/rrall_version)"
+
 # 8. 动态从 feeds 提取原版 luci-mod-system.json，剔除 plugins 并写入 files/ 覆盖层
 orig_mod_json=$(find feeds/ -type f -path "*/luci-mod-system/root/usr/share/luci/menu.d/luci-mod-system.json" 2>/dev/null | head -n 1)
 if [ -n "$orig_mod_json" ] && [ -f "$orig_mod_json" ]; then

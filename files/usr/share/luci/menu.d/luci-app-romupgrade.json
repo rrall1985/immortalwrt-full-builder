@@ -1,0 +1,11 @@
+{
+	"admin/services/romupgrade": {
+		"title": "ROM 在线升级",
+		"order": 65,
+		"action": { "type": "view", "path": "romupgrade" },
+		"depends": {
+			"acl": [ "luci-app-romupgrade" ],
+			"uci": { "romupgrade": true }
+		}
+	}
+}

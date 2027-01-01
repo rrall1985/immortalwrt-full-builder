@@ -1,0 +1,5 @@
+#!/bin/sh
+chmod 755 /etc/init.d/romupgrade /usr/libexec/romupgrade.sh 2>/dev/null
+/etc/init.d/romupgrade enable 2>/dev/null
+/etc/init.d/romupgrade restart 2>/dev/null
+exit 0
