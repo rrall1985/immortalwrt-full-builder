@@ -1,0 +1,10 @@
+#!/bin/sh
+# AnGe-Panel 首启/升级后: 补执行权限 (GitHub 推送不带文件模式), 启用服务,
+# 数据目录写进 sysupgrade 保留清单双保险 (keep.d 纯路径 + sysupgrade.conf)
+chmod 755 /etc/init.d/ange-panel 2>/dev/null
+mkdir -p /opt/ange-panel 2>/dev/null
+printf '/opt/ange-panel\n' > /lib/upgrade/keep.d/ange-panel 2>/dev/null
+grep -qx '/opt/ange-panel' /etc/sysupgrade.conf 2>/dev/null || echo '/opt/ange-panel' >> /etc/sysupgrade.conf
+/etc/init.d/ange-panel enable 2>/dev/null
+/etc/init.d/ange-panel restart 2>/dev/null
+exit 0

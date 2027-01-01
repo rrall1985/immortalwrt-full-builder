@@ -99,6 +99,12 @@ if [ -d "$GITHUB_WORKSPACE/files" ]; then
   chmod 0755 files/usr/libexec/package-manager-call files/etc/uci-defaults/* 2>/dev/null || true
 fi
 
+# 7.1 注入 AnGe-Panel 导航面板 (官方静态二进制, 自动跟随最新版, ANGE_VERSION 可锁版)
+if [ -e "$GITHUB_WORKSPACE/diy-ange.sh" ]; then
+  chmod +x "$GITHUB_WORKSPACE/diy-ange.sh"
+  "$GITHUB_WORKSPACE/diy-ange.sh"
+fi
+
 # 8. 动态从 feeds 提取原版 luci-mod-system.json，剔除 plugins 并写入 files/ 覆盖层
 orig_mod_json=$(find feeds/ -type f -path "*/luci-mod-system/root/usr/share/luci/menu.d/luci-mod-system.json" 2>/dev/null | head -n 1)
 if [ -n "$orig_mod_json" ] && [ -f "$orig_mod_json" ]; then
