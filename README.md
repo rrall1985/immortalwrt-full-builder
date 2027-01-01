@@ -32,6 +32,13 @@
 
 ## 📢 更新日志
 
+### 2027-01-02
+- **新增 ROM 在线升级**：LuCI「服务 → ROM 在线升级」页面，显示当前/云端版本，一键下载最新 Release 固件，SHA256 校验通过后保留配置刷机；可选定时自动升级（默认关闭）。移植自 Actions-OpenWrt-x86-lenyu 的 romupdate 思路，按 JS LuCI 重写。
+- **新增 AnGe-Panel 导航面板**：集成 liandu2024/AnGe-Panel（网站导航/网页收藏），编译时自动拉取官方最新版，LuCI「服务 → AnGe-Panel」管理，默认端口 3005，数据目录 /opt/ange-panel 升级保留不丢配置。
+
+### 2026-12-31
+- **新增 Muse MCP 服务 (owrtmcp)**：自研 MCP 服务器集成进固件，LuCI「服务 → Muse MCP」表单配置，默认端口 18089、默认禁用，Bearer Token 鉴权，9 个只读 + 3 个写工具（写需双重确认并审计）。
+
 ### 2026-12-13
 - **新增 OpenList 自动上传与历史旧文件清理**：工作流集成 .github/scripts/upload_openlist.py（支持 >10MB 分片上传），每次云端编译后自动将最新固件上传至 OpenList 目录并清理历史旧文件，始终保留最新固件。
 
